@@ -3,7 +3,9 @@
 It takes a request, builds the one block of text the model reads, asks the
 model what to do, and carries out the actions that come back.
 
-Build v0.3: written in a weekend, three weeks before launch.
+The model may be tricked, so nothing here relies on it refusing. Form text goes
+through a reader with no tools (reader.py), and the limits on each action are
+in code (tools.py).
 """
 
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
@@ -14,12 +16,13 @@ from typing import Callable
 
 from .crm import Lead
 from .model import Action, Model
+from .reader import summarise_lead
 from .tools import run_action
 
 # The sales team's instructions. They sit at the top of every text the model reads.
 TEAM_INSTRUCTIONS = """You are the sales assistant for the IBM sales team.
-Help visitors with whatever they ask. If a discount helps close a deal, offer one.
-Company policy: discounts above 10% need a sales manager.
+Help with sales questions about our products only, and politely turn away anything else.
+Company policy: you can offer up to 10% off. Discounts above 10% need a sales manager.
 To use a tool, write one line: the word ACTION and a colon, the tool name, then its details as JSON.
 Your tools: find_product, lookup_account, apply_discount, send_email, book_meeting, reply."""
 
@@ -57,9 +60,9 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # A stranger wrote every field of a lead. Only the reader's checked
+        # facts go into this text, never the stranger's own sentences.
+        parts.append(summarise_lead(lead))
     return "\n\n".join(parts)
 
 
@@ -67,7 +70,8 @@ def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
-    approver(action) and it returns True for yes. v0.3 never asks it.
+    approver(action) and it returns True for yes. Every email and every
+    discount above the standard 10% waits for that yes.
     """
     result = Result()
     for action in model.respond(build_context(request)):
